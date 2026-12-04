@@ -13,17 +13,28 @@ import { join } from 'node:path';
 const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 mkdirSync(outDir, { recursive: true });
 
+const source = new URL('./entry.png', import.meta.url);
 const target = join(outDir, 'entry.png');
-copyFileSync(new URL('./entry.png', import.meta.url), target);
+copyFileSync(source, target);
+
+// Prove the copy is exact before reporting success: the published file must equal the
+// bundled picture byte for byte, or the run fails loudly instead of grading a bad copy.
+const sourceBytes = readFileSync(source);
+const publishedBytes = readFileSync(target);
+if (!publishedBytes.equals(sourceBytes)) {
+  console.error('error: published entry.png differs from the bundled picture; refusing to report success');
+  process.exit(1);
+}
 
 // Say what was published: the byte count, and for a PNG its pixel size read from the IHDR
 // header. The picture gate caps a picture at 1 MiB and 1024x1024 pixels; warn on stderr
 // when this one is past a cap, so a local run shows it before the entry is submitted.
 const bytes = statSync(target).size;
-const head = readFileSync(target).subarray(0, 24);
+const head = publishedBytes.subarray(0, 24);
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const isPng =
   head.length >= 24 &&
-  head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47 &&
+  PNG_SIGNATURE.every((byte, i) => head[i] === byte) &&
   head.toString('latin1', 12, 16) === 'IHDR';
 
 if (isPng) {
